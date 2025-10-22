@@ -74,6 +74,7 @@ void zero_counters()
     for (uint32_t i = 0; i < N_SUMS; i++)
         counters[threadIdx.x + i*SORT_BLOCKDIM] = 0;
 #endif
+    __threadfence();
     __syncthreads();
 }
 
@@ -94,6 +95,7 @@ void count_digits(const uint32_t src[], uint32_t base, uint32_t len,
             (void)atomicAdd(&counters[(pck >> rshift) & mask], 1);
     }
 
+    __threadfence();
     __syncthreads();
 }
 
@@ -145,6 +147,8 @@ static void upper_sort(uint2 dst[], const uint32_t src[], uint32_t len,
         histogram[2 + (i<<digit) + blockIdx.x] = counters[i];
 
     cooperative_groups::this_grid().sync();
+
+    __threadfence();
     __syncthreads();    // eliminate BRA.DIV?
 
     const uint32_t warpid = threadIdx.x / WARP_SZ;
@@ -178,24 +182,31 @@ static void upper_sort(uint2 dst[], const uint32_t src[], uint32_t len,
         h.x = __shfl_sync(0xffffffff, sum, WARP_SZ-1, WARP_SZ);
     }
 
+    __threadfence();
+    __syncthreads();
+
     if (warpid == 0)    // offload some counters to registers
         sum = counters[laneid];
 
+    __threadfence();
     __syncthreads();
 
     // carry over most significant prefix sums from each warp
     if (laneid == WARP_SZ-1)
         counters[warpid] = h.x;
 
+    __threadfence();
     __syncthreads();
 
     uint32_t carry_sum = laneid ? counters[laneid-1] : 0;
 
+    __threadfence();
     __syncthreads();
 
     if (warpid == 0)    // restore offloaded counters
         counters[laneid] = sum;
 
+    __threadfence();
     __syncthreads();
 
     carry_sum = sum_up(carry_sum, SORT_BLOCKDIM/WARP_SZ);
@@ -207,6 +218,7 @@ static void upper_sort(uint2 dst[], const uint32_t src[], uint32_t len,
     for (uint32_t i = 0; i < N_SUMS; i++)
         (void)atomicAdd(&counters[lane_off + i*WARP_SZ], carry_sum);
 
+    __threadfence();
     __syncthreads();
 
     scatter(dst, src, base, slice, lshift, digit, mask);
@@ -219,6 +231,8 @@ static void upper_sort(uint2 dst[], const uint32_t src[], uint32_t len,
     }
 
     cooperative_groups::this_grid().sync();
+
+    __threadfence();
     __syncthreads();
 }
 
@@ -231,6 +245,7 @@ void count_digits(const uint2 src[], uint32_t len, uint32_t mask)
     for (size_t i = threadIdx.x; i < len; i += SORT_BLOCKDIM)
         (void)atomicAdd(&counters[src[i].x & mask], 1);
 
+    __threadfence();
     __syncthreads();
 }
 
@@ -273,14 +288,19 @@ static void lower_sort(uint32_t dst[], const uint2 src[],
         prefix_sums[i] = sum;
     }
 
+    __threadfence();
+    __syncthreads();
+
     // carry over most significant prefix sums from each warp
     if (laneid == WARP_SZ-1)
         counters[warpid*(WARP_SZ*N_SUMS+1)] = prefix_sums[N_SUMS-1];
 
+    __threadfence();
     __syncthreads();
 
     uint32_t carry_sum = laneid ? counters[(laneid-1)*(WARP_SZ*N_SUMS+1)] : 0;
 
+    __threadfence();
     __syncthreads();
 
     carry_sum = sum_up(carry_sum, SORT_BLOCKDIM/WARP_SZ);
@@ -298,10 +318,12 @@ static void lower_sort(uint32_t dst[], const uint2 src[],
             histogram[lane_off] = prefix_sums[i];
     }
 
+    __threadfence();
     __syncthreads();
 
     scatter(dst, src, len, mask);
 
+    __threadfence();
     __syncthreads();
 }
 
@@ -334,6 +356,8 @@ void sort_row(uint32_t inout[], size_t len, uint2 temp[],
         }
     } else if (blockIdx.x == 0) {
         counters[0] = 0;
+
+        __threadfence();
         __syncthreads();
 
         uint32_t lshift = wbits - lsbits;
@@ -350,6 +374,7 @@ void sort_row(uint32_t inout[], size_t len, uint2 temp[],
             }
         }
 
+        __threadfence();
         __syncthreads();
 
         lower_sort(inout, temp, 0, counters[0], histogram, wbits);
