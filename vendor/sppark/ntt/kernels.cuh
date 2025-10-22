@@ -325,11 +325,15 @@ void transpose(fr_t r[z_count])
     for (int z = 0; z < z_count; z++)
         xchg[y + z][x] = r[z];
 
+    __threadfence();
     __syncwarp();
 
     #pragma unroll
     for (int z = 0; z < z_count; z++)
         r[z] = xchg[y + x][z];
+
+    __threadfence();
+    __syncwarp();
 }
 
 template<int z_count, class fr_t>

@@ -196,9 +196,13 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
             if (laneid == WARP_SZ-1)
                 xchg[warpid] = coeff[N-1];
 
+            __threadfence();
             __syncthreads();
 
             carry_over = xchg[laneid];
+
+            __threadfence();
+            __syncthreads();
 
             my::madd_up(carry_over, z_pow, nwarps);
 
@@ -236,9 +240,13 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                         if (laneid == WARP_SZ-1)
                             xchg[warpid] = carry_over;
 
+                        __threadfence();
                         __syncthreads();
 
                         fr_t temp = xchg[laneid];
+
+                        __threadfence();
+                        __syncthreads();
 
                         my::madd_up(temp, z_pow,
                                     (gridDim.x + WARP_SZ - 1)/WARP_SZ);
@@ -253,10 +261,14 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                     if (threadIdx.x < gridDim.x)
                         xchg[threadIdx.x] = carry_over;
 
+                    __threadfence();
                     __syncthreads();
 
                     carry_over = xchg[blockIdx.x-1];
                     coeff[N-1] += carry_over * z_pow_block;
+
+                    __threadfence();
+                    __syncthreads();
                 }
             }
 
@@ -295,9 +307,13 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                     if (laneid == WARP_SZ-1)
                         xchg[warpid] = acc;
 
+                    __threadfence();
                     __syncthreads();
 
                     acc = xchg[laneid];
+
+                    __threadfence();
+                    __syncthreads();
 
                     limit = nwarps;
                     adjust = warpid;
@@ -314,6 +330,7 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                         if (threadIdx.x == blockDim.x-1 && xchg_idx < len)
                             inout[xchg_idx] = coeff[N-1];
 
+                        __threadfence();
                         __grid.sync();
                         __syncthreads();
 
@@ -341,9 +358,13 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                         if (laneid == WARP_SZ-1)
                             xchg[warpid] = acc;
 
+                        __threadfence();
                         __syncthreads();
 
                         acc = xchg[laneid];
+
+                        __threadfence();
+                        __syncthreads();
 
                         limit = (gridDim.x + WARP_SZ - 1)/WARP_SZ;
                         adjust = warpid;
@@ -354,10 +375,15 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
                     if (threadIdx.x < gridDim.x)
                         xchg[threadIdx.x] = coeff[N-1];
 
+                    __threadfence();
                     __syncthreads();
 
                     coeff[N-1] = carry_over;
                     acc = xchg[blockIdx.x-1];
+
+                    __threadfence();
+                    __syncthreads();
+
                     z_pow_adjust = z_pow_block;
                     if (N > 1)
                         carry_over = acc;
@@ -404,12 +430,16 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
             if (laneid == WARP_SZ-1)
                 xchg[warpid] = coeff[N-1];
 
+            __threadfence();
             __syncthreads();
 
             fr_t carry = shfl_up(coeff[N-1], 1);
 
             if (laneid == 0 && warpid != 0)
                 carry_over = xchg[warpid-1];
+
+            __threadfence();
+            __syncthreads();
 
             carry = fr_t::csel(carry_over, carry, laneid == 0);
 
@@ -420,6 +450,7 @@ void d_div_by_x_minus_z(fr_t d_inout[], size_t len, fr_t z)
         }
 
         if (tail_sync) {
+            __threadfence();
             __grid.sync();
             __syncthreads();
         }
