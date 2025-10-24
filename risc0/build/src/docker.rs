@@ -150,6 +150,9 @@ fn create_dockerfile(manifest_path: &Path, temp_dir: &Path, guest_info: &GuestIn
 
     let mut build = DockerFile::new()
         .from_alias("build", &docker_tag)
+        .add("ARG", "GITHUB_TOKEN".into())
+        .run("apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*")
+        .run("git config --global url.\"https://oauth2:${GITHUB_TOKEN}@github.com/\".insteadOf \"https://github.com/\"")
         .workdir("/src")
         .copy(".", ".")
         .env(manifest_env)
@@ -190,16 +193,21 @@ fn create_dockerfile(manifest_path: &Path, temp_dir: &Path, guest_info: &GuestIn
 ///
 /// Overwrites if an ELF with the same name already exists.
 fn build(src_dir: &Path, temp_dir: &Path, target_dir: &Path) -> Result<()> {
-    if Command::new("docker")
-        .arg("build")
+    let mut cmd = Command::new("docker");
+    cmd.arg("build")
         .arg(format!("--output={}", target_dir.to_str().unwrap()))
         .arg("-f")
-        .arg(temp_dir.join("Dockerfile"))
-        .arg(src_dir)
-        .status()
-        .context("docker failed to execute")?
-        .success()
-    {
+        .arg(temp_dir.join("Dockerfile"));
+
+    // Add GITHUB_TOKEN build arg if it's set in the environment
+    let github_token = get_env_var("GITHUB_TOKEN");
+    if !github_token.is_empty() {
+        cmd.arg(format!("--build-arg=GITHUB_TOKEN={}", github_token));
+    }
+
+    cmd.arg(src_dir);
+
+    if cmd.status().context("docker failed to execute")?.success() {
         Ok(())
     } else {
         Err(anyhow::anyhow!("docker build failed"))
